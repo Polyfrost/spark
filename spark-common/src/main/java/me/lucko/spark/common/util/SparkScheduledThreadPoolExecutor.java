@@ -25,6 +25,7 @@ import org.jspecify.annotations.NonNull;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 
@@ -37,7 +38,11 @@ public class SparkScheduledThreadPoolExecutor extends ScheduledThreadPoolExecuto
     }
 
     public SparkScheduledThreadPoolExecutor(int corePoolSize, @NonNull ThreadFactory threadFactory) {
-        super(corePoolSize, threadFactory);
+        this(corePoolSize, threadFactory, new AbortPolicy());
+    }
+
+    public SparkScheduledThreadPoolExecutor(int corePoolSize, @NonNull ThreadFactory threadFactory, @NonNull RejectedExecutionHandler handler) {
+        super(corePoolSize, threadFactory, handler);
         setContinueExistingPeriodicTasksAfterShutdownPolicy(false);
         setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
     }
