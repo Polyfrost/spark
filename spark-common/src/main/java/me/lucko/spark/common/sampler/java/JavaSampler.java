@@ -38,9 +38,9 @@ import me.lucko.spark.proto.SparkSamplerProtos.SamplerData;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntPredicate;
@@ -51,7 +51,7 @@ import java.util.function.IntPredicate;
 public class JavaSampler extends AbstractSampler implements Runnable {
 
     /** The worker pool for inserting stack nodes */
-    private final ScheduledExecutorService workerPool = new SparkScheduledThreadPoolExecutor(6, new SparkThreadFactory("spark-java-sampler", false), new ThreadPoolExecutor.DiscardPolicy());
+    private final ScheduledExecutorService workerPool = new SparkScheduledThreadPoolExecutor(6, new SparkThreadFactory("spark-java-sampler", false));
 
     /** The main sampling task */
     private ScheduledFuture<?> task;
@@ -130,6 +130,8 @@ public class JavaSampler extends AbstractSampler implements Runnable {
             int window = ProfilingWindowUtils.monotonicTimeToWindow(time);
             ThreadInfo[] threadDumps = this.threadDumper.dumpThreads(this.threadBean);
             this.workerPool.execute(new InsertDataTask(threadDumps, window));
+        } catch (RejectedExecutionException stoppedDuringDump) {
+            return;
         } catch (Throwable t) {
             stop(false);
             this.future.completeExceptionally(t);
