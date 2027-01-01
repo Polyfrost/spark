@@ -111,7 +111,12 @@ public class MetricSeries<T> {
      * @param value metric value
      */
     public void record(T value) {
-        record(TimeUtil.monotonicCurrentTimeMillis(), value);
+        this.lock.lock();
+        try {
+            record(TimeUtil.monotonicCurrentTimeMillis(), value);
+        } finally {
+            this.lock.unlock();
+        }
     }
 
     /**
