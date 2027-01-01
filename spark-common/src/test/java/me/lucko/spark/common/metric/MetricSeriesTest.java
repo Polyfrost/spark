@@ -92,4 +92,25 @@ public class MetricSeriesTest {
         assertArrayEquals(new Object[]{2.0, 3.0}, export.values());
     }
 
+    @Test
+    public void testConcurrentRecord() throws InterruptedException {
+        for (int round = 0; round < 50; round++) {
+            MetricSeries<Double> series = new MetricSeries<>(Duration.ofHours(1), 361);
+            Thread[] threads = new Thread[4];
+            for (int i = 0; i < threads.length; i++) {
+                threads[i] = new Thread(() -> {
+                    for (int j = 0; j < 5000; j++) {
+                        series.record(1.0);
+                    }
+                });
+                threads[i].start();
+            }
+            for (Thread thread : threads) {
+                thread.join();
+            }
+
+            assertEquals(20000, series.export().values().length);
+        }
+    }
+
 }
