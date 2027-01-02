@@ -26,23 +26,30 @@ import me.lucko.spark.proto.SparkSamplerProtos;
 import me.lucko.spark.test.TestClass2;
 import me.lucko.spark.test.plugin.TestCommandSender;
 import me.lucko.spark.test.plugin.TestSparkPlugin;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.lang.management.ThreadInfo;
+import java.lang.management.ThreadMXBean;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -123,6 +130,79 @@ public class SamplerTest {
             } else {
                 assertEquals(0, lineSourcesMap.size());
             }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    public void testCancelBeforeTimeout(SamplerType samplerType, @TempDir Path directory) throws Exception {
+        if (samplerType == SamplerType.ASYNC) {
+            String os = System.getProperty("os.name").toLowerCase(Locale.ROOT).replace(" ", "");
+            assumeTrue(os.equals("linux") || os.equals("macosx"), "async profiler is only supported on Linux and macOS");
+        }
+
+        try (TestSparkPlugin plugin = new TestSparkPlugin(directory)) {
+            Sampler sampler = new SamplerBuilder()
+                    .threadDumper(ThreadDumper.ALL)
+                    .threadGrouper(ThreadGrouper.BY_POOL)
+                    .samplingInterval(5)
+                    .forceJavaSampler(samplerType == SamplerType.JAVA)
+                    .completeAfter(2, TimeUnit.SECONDS)
+                    .start(plugin.platform());
+
+            assertEquals(samplerType, sampler.getType());
+
+            sampler.stop(true);
+            assertThrows(TimeoutException.class, () -> sampler.getFuture().get(4, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    public void testCancelJavaSamplerMidThreadDump(@TempDir Path directory) throws Exception {
+        CountDownLatch dumping = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicReference<Thread> samplerThread = new AtomicReference<>();
+
+        ThreadDumper blockingDumper = new ThreadDumper() {
+            @Override
+            public ThreadInfo[] dumpThreads(ThreadMXBean threadBean) {
+                samplerThread.set(Thread.currentThread());
+                dumping.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return new ThreadInfo[0];
+            }
+
+            @Override
+            public boolean isThreadIncluded(long threadId, String threadName) {
+                return true;
+            }
+
+            @Override
+            public SparkSamplerProtos.SamplerMetadata.ThreadDumper getMetadata() {
+                return ThreadDumper.ALL.getMetadata();
+            }
+        };
+
+        try (TestSparkPlugin plugin = new TestSparkPlugin(directory)) {
+            Sampler sampler = new SamplerBuilder()
+                    .threadDumper(blockingDumper)
+                    .threadGrouper(ThreadGrouper.BY_POOL)
+                    .samplingInterval(5)
+                    .forceJavaSampler(true)
+                    .completeAfter(20, TimeUnit.SECONDS)
+                    .start(plugin.platform());
+
+            assertTrue(dumping.await(10, TimeUnit.SECONDS));
+            sampler.stop(true);
+            release.countDown();
+
+            samplerThread.get().join(10_000);
+            assertFalse(samplerThread.get().isAlive());
+            assertFalse(sampler.getFuture().isCompletedExceptionally());
         }
     }
 

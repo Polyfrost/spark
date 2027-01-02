@@ -180,7 +180,12 @@ public class AsyncSampler extends AbstractSampler {
 
         this.scheduler.schedule(() -> {
             try {
-                stop(false);
+                synchronized (this.currentJobMutex) {
+                    if (this.currentJob == null) {
+                        return;
+                    }
+                    stop(false);
+                }
                 this.future.complete(this);
             } catch (Exception e) {
                 this.future.completeExceptionally(e);

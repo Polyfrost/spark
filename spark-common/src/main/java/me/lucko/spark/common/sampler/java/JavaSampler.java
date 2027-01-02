@@ -38,6 +38,7 @@ import me.lucko.spark.proto.SparkSamplerProtos.SamplerData;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -129,6 +130,8 @@ public class JavaSampler extends AbstractSampler implements Runnable {
             int window = ProfilingWindowUtils.monotonicTimeToWindow(time);
             ThreadInfo[] threadDumps = this.threadDumper.dumpThreads(this.threadBean);
             this.workerPool.execute(new InsertDataTask(threadDumps, window));
+        } catch (RejectedExecutionException stoppedDuringDump) {
+            return;
         } catch (Throwable t) {
             stop(false);
             this.future.completeExceptionally(t);
