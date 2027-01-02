@@ -49,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -129,6 +130,30 @@ public class SamplerTest {
             } else {
                 assertEquals(0, lineSourcesMap.size());
             }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    public void testCancelBeforeTimeout(SamplerType samplerType, @TempDir Path directory) throws Exception {
+        if (samplerType == SamplerType.ASYNC) {
+            String os = System.getProperty("os.name").toLowerCase(Locale.ROOT).replace(" ", "");
+            assumeTrue(os.equals("linux") || os.equals("macosx"), "async profiler is only supported on Linux and macOS");
+        }
+
+        try (TestSparkPlugin plugin = new TestSparkPlugin(directory)) {
+            Sampler sampler = new SamplerBuilder()
+                    .threadDumper(ThreadDumper.ALL)
+                    .threadGrouper(ThreadGrouper.BY_POOL)
+                    .samplingInterval(5)
+                    .forceJavaSampler(samplerType == SamplerType.JAVA)
+                    .completeAfter(2, TimeUnit.SECONDS)
+                    .start(plugin.platform());
+
+            assertEquals(samplerType, sampler.getType());
+
+            sampler.stop(true);
+            assertThrows(TimeoutException.class, () -> sampler.getFuture().get(4, TimeUnit.SECONDS));
         }
     }
 
